@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const sqlite3 = require('sqlite3').verbose();
 const cors = require('cors');
@@ -6,8 +8,8 @@ const app = express();
 app.use(express.json());
 app.use(cors());
 
-const ADMIN_USER = "admin";
-const ADMIN_PASS = "black411";
+const ADMIN_USER = process.env.ADMIN_USER || "admin";
+const ADMIN_PASS = process.env.ADMIN_PASS || "black411";
 
 const requireAdminAuth = (req, res, next) => {
     const b64auth = (req.headers.authorization || '').split(' ')[1] || '';
@@ -17,8 +19,9 @@ const requireAdminAuth = (req, res, next) => {
     res.status(401).send('Acesso negado.');
 };
 
-// FORÇA o caminho /data (volume persistente do Railway)
-const dbPath = '/data/agony.db';
+// Caminho compatível com Render (sem exigir volume /data)
+const dbPath = process.env.DB_PATH || path.join(__dirname, 'agony.db');
+fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 console.log("[SERVER] Abrindo banco em: " + dbPath);
 
 const db = new sqlite3.Database(dbPath, (err) => {
