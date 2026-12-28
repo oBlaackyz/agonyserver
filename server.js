@@ -1,15 +1,23 @@
-const fs = require('fs');
-const path = require('path');
 const express = require('express');
-const sqlite3 = require('sqlite3').verbose();
+const { Pool } = require('pg');
 const cors = require('cors');
 
 const app = express();
 app.use(express.json());
 app.use(cors());
 
-const ADMIN_USER = process.env.ADMIN_USER || "admin";
-const ADMIN_PASS = process.env.ADMIN_PASS || "black411";
+const ADMIN_USER = process.env.ADMIN_USER || 'admin';
+const ADMIN_PASS = process.env.ADMIN_PASS || 'black411';
+
+if (!process.env.DATABASE_URL) {
+    console.error('[SERVER] ERRO: DATABASE_URL não configurada.');
+    process.exit(1);
+}
+
+const pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl: { rejectUnauthorized: false }
+});
 
 const requireAdminAuth = (req, res, next) => {
     const b64auth = (req.headers.authorization || '').split(' ')[1] || '';
@@ -18,19 +26,6 @@ const requireAdminAuth = (req, res, next) => {
     res.set('WWW-Authenticate', 'Basic realm="Agony Admin"');
     res.status(401).send('Acesso negado.');
 };
-
-// Caminho compatível com Render (sem exigir volume /data)
-const dbPath = process.env.DB_PATH || path.join(__dirname, 'agony.db');
-fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-console.log("[SERVER] Abrindo banco em: " + dbPath);
-
-const db = new sqlite3.Database(dbPath, (err) => {
-    if (err) {
-        console.error("[SERVER] ERRO ao abrir banco:", err);
-    } else {
-        console.log("[SERVER] Banco conectado com sucesso.");
-    }
-});
 
 const MOD_KEYS = [
     "AGONY-9X4L-P2Q8-7V1M","AGONY-3T7W-K5B9-0J4N","AGONY-6R1Y-H8C2-4F7G","AGONY-2D5F-A9Z3-8B1Q",
@@ -64,167 +59,166 @@ const PRO_KEYS = [
     "PRO-6R1M-7E9C-8B4X","PRO-1T5U-3P6D-2L7V"
 ];
 
-function forceInsertKeys() {
+async function forceInsertKeys() {
     console.log("[SERVER] Forçando inserção de " + MOD_KEYS.length + " chaves MOD...");
-    MOD_KEYS.forEach(k => {
-        db.run("INSERT OR IGNORE INTO licenses (key) VALUES (?)", [k], (err) => {
-            if (err) console.error("Erro MOD:", err);
-        });
-    });
+    for (const k of MOD_KEYS) {
+        await pool.query('INSERT INTO licenses (key) VALUES ($1) ON CONFLICT (key) DO NOTHING', [k]);
+    }
     console.log("[SERVER] Forçando inserção de " + PRO_KEYS.length + " chaves PRO...");
-    PRO_KEYS.forEach(k => {
-        db.run("INSERT OR IGNORE INTO pro_licenses (key) VALUES (?)", [k], (err) => {
-            if (err) console.error("Erro PRO:", err);
-        });
-    });
+    for (const k of PRO_KEYS) {
+        await pool.query('INSERT INTO pro_licenses (key) VALUES ($1) ON CONFLICT (key) DO NOTHING', [k]);
+    }
 }
 
-db.serialize(() => {
-    db.run(`CREATE TABLE IF NOT EXISTS licenses (
-        key TEXT PRIMARY KEY, username TEXT, hwid TEXT,
-        first_login INTEGER, last_login INTEGER, revoked INTEGER DEFAULT 0
-    )`, (err) => { if (err) console.error("Erro create licenses:", err); });
+async function initDb() {
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS licenses (
+            key TEXT PRIMARY KEY,
+            username TEXT,
+            hwid TEXT,
+            first_login BIGINT,
+            last_login BIGINT,
+            revoked INTEGER DEFAULT 0
+        )
+    `);
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS pro_licenses (
+            key TEXT PRIMARY KEY,
+            username TEXT,
+            hwid TEXT,
+            first_login BIGINT,
+            last_login BIGINT,
+            revoked INTEGER DEFAULT 0
+        )
+    `);
+    await forceInsertKeys();
+    const modCount = await pool.query('SELECT COUNT(*)::int AS c FROM licenses');
+    const proCount = await pool.query('SELECT COUNT(*)::int AS c FROM pro_licenses');
+    console.log("[SERVER] Postgres conectado com sucesso.");
+    console.log("[SERVER] Total de chaves MOD no banco: " + modCount.rows[0].c);
+    console.log("[SERVER] Total de chaves PRO no banco: " + proCount.rows[0].c);
+}
 
-    db.run(`CREATE TABLE IF NOT EXISTS pro_licenses (
-        key TEXT PRIMARY KEY, username TEXT, hwid TEXT,
-        first_login INTEGER, last_login INTEGER, revoked INTEGER DEFAULT 0
-    )`, (err) => { if (err) console.error("Erro create pro_licenses:", err); });
-
-    forceInsertKeys();
-
-    // Log de confirmação
-    db.get("SELECT COUNT(*) as c FROM licenses", (err, row) => {
-        if (err) console.error("Erro count licenses:", err);
-        else console.log("[SERVER] Total de chaves MOD no banco: " + row.c);
-    });
-    db.get("SELECT COUNT(*) as c FROM pro_licenses", (err, row) => {
-        if (err) console.error("Erro count pro:", err);
-        else console.log("[SERVER] Total de chaves PRO no banco: " + row.c);
-    });
+app.get('/api/admin/force-keys', requireAdminAuth, async (req, res) => {
+    try {
+        await forceInsertKeys();
+        const modCount = await pool.query('SELECT COUNT(*)::int AS c FROM licenses');
+        const proCount = await pool.query('SELECT COUNT(*)::int AS c FROM pro_licenses');
+        res.json({ message: "Chaves inseridas", modCount: modCount.rows[0].c, proCount: proCount.rows[0].c });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
 });
 
-// ============ ENDPOINT PARA FORÇAR CHAVES ============
-app.get('/api/admin/force-keys', requireAdminAuth, (req, res) => {
-    forceInsertKeys();
-    setTimeout(() => {
-        db.get("SELECT COUNT(*) as c FROM licenses", (err, row) => {
-            const modCount = row ? row.c : -1;
-            db.get("SELECT COUNT(*) as c FROM pro_licenses", (err2, row2) => {
-                const proCount = row2 ? row2.c : -1;
-                res.json({ message: "Chaves inseridas", modCount, proCount });
-            });
-        });
-    }, 500);
-});
-
-// ============ LOGIN MOD ============
-app.post('/api/login', (req, res) => {
+app.post('/api/login', async (req, res) => {
     const { username, key, hwid } = req.body;
     if (!username || !key || !hwid) return res.status(400).json({ error: "Dados incompletos" });
     const now = Date.now();
-
-    db.get("SELECT * FROM licenses WHERE key = ?", [key], (err, row) => {
-        if (err) return res.status(500).json({ error: "Erro no banco" });
+    try {
+        const { rows } = await pool.query('SELECT * FROM licenses WHERE key = $1', [key]);
+        const row = rows[0];
         if (!row) return res.status(401).json({ error: "Key inválida" });
         if (row.revoked === 1) return res.status(403).json({ error: "Key revogada" });
 
         if (row.hwid) {
             if (row.hwid === hwid && row.username === username) {
-                db.run("UPDATE licenses SET last_login = ? WHERE key = ?", [now, key]);
+                await pool.query('UPDATE licenses SET last_login = $1 WHERE key = $2', [now, key]);
                 return res.status(200).json({ message: "Login autorizado" });
             }
             return res.status(403).json({ error: "Key em uso em outro dispositivo" });
         }
-        db.run("UPDATE licenses SET username = ?, hwid = ?, first_login = ?, last_login = ? WHERE key = ?",
-            [username, hwid, now, now, key],
-            (err) => {
-                if (err) return res.status(500).json({ error: "Erro ao vincular key" });
-                res.status(200).json({ message: "Key vinculada" });
-            });
-    });
+        await pool.query(
+            'UPDATE licenses SET username = $1, hwid = $2, first_login = $3, last_login = $4 WHERE key = $5',
+            [username, hwid, now, now, key]
+        );
+        res.status(200).json({ message: "Key vinculada" });
+    } catch (err) {
+        res.status(500).json({ error: "Erro no banco" });
+    }
 });
 
-// ============ LOGIN PRO ============
-app.post('/api/pro-login', (req, res) => {
+app.post('/api/pro-login', async (req, res) => {
     const { username, key, hwid } = req.body;
     if (!username || !key || !hwid) return res.status(400).json({ error: "Dados incompletos" });
     const now = Date.now();
-
-    db.get("SELECT * FROM pro_licenses WHERE key = ?", [key], (err, row) => {
-        if (err) return res.status(500).json({ error: "Erro no banco" });
+    try {
+        const { rows } = await pool.query('SELECT * FROM pro_licenses WHERE key = $1', [key]);
+        const row = rows[0];
         if (!row) return res.status(401).json({ error: "Chave PRO inválida" });
         if (row.revoked === 1) return res.status(403).json({ error: "Chave PRO revogada" });
-
         if (row.username && row.username !== username) {
             return res.status(403).json({ error: "Chave PRO pertence a outro usuário" });
         }
-
-        db.run("UPDATE pro_licenses SET username = ?, hwid = ?, first_login = COALESCE(first_login, ?), last_login = ? WHERE key = ?",
-            [username, hwid, now, now, key],
-            (err) => {
-                if (err) return res.status(500).json({ error: "Erro ao validar PRO" });
-                res.status(200).json({ message: "PRO autorizado" });
-            });
-    });
+        await pool.query(
+            'UPDATE pro_licenses SET username = $1, hwid = $2, first_login = COALESCE(first_login, $3), last_login = $4 WHERE key = $5',
+            [username, hwid, now, now, key]
+        );
+        res.status(200).json({ message: "PRO autorizado" });
+    } catch (err) {
+        res.status(500).json({ error: "Erro ao validar PRO" });
+    }
 });
 
-// ============ ADMIN MOD ============
-app.get('/api/admin/keys', requireAdminAuth, (req, res) => {
-    db.all("SELECT * FROM licenses ORDER BY key ASC", [], (err, rows) => {
-        if (err) {
-            console.error("[SERVER] Erro ao listar MOD:", err);
-            return res.status(500).json({ error: err.message });
-        }
-        console.log("[SERVER] Enviando " + rows.length + " chaves MOD para o admin.");
+app.get('/api/admin/keys', requireAdminAuth, async (req, res) => {
+    try {
+        const { rows } = await pool.query('SELECT * FROM licenses ORDER BY key ASC');
         res.json(rows);
-    });
+    } catch (err) {
+        console.error("[SERVER] Erro ao listar MOD:", err);
+        res.status(500).json({ error: err.message });
+    }
 });
 
-app.post('/api/admin/reset', requireAdminAuth, (req, res) => {
+app.post('/api/admin/reset', requireAdminAuth, async (req, res) => {
     const { key } = req.body;
-    db.run("UPDATE licenses SET username = NULL, hwid = NULL, first_login = NULL, last_login = NULL WHERE key = ?", [key], function(err) {
-        if (err) return res.status(500).json({ error: err.message });
+    try {
+        await pool.query('UPDATE licenses SET username = NULL, hwid = NULL, first_login = NULL, last_login = NULL WHERE key = $1', [key]);
         res.json({ message: "Resetada" });
-    });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
 });
 
-app.post('/api/admin/revoke', requireAdminAuth, (req, res) => {
+app.post('/api/admin/revoke', requireAdminAuth, async (req, res) => {
     const { key, revoked } = req.body;
-    db.run("UPDATE licenses SET revoked = ? WHERE key = ?", [revoked ? 1 : 0, key], function(err) {
-        if (err) return res.status(500).json({ error: err.message });
+    try {
+        await pool.query('UPDATE licenses SET revoked = $1 WHERE key = $2', [revoked ? 1 : 0, key]);
         res.json({ message: "OK" });
-    });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
 });
 
-// ============ ADMIN PRO ============
-app.get('/api/admin/pro-keys', requireAdminAuth, (req, res) => {
-    db.all("SELECT * FROM pro_licenses ORDER BY key ASC", [], (err, rows) => {
-        if (err) {
-            console.error("[SERVER] Erro ao listar PRO:", err);
-            return res.status(500).json({ error: err.message });
-        }
-        console.log("[SERVER] Enviando " + rows.length + " chaves PRO para o admin.");
+app.get('/api/admin/pro-keys', requireAdminAuth, async (req, res) => {
+    try {
+        const { rows } = await pool.query('SELECT * FROM pro_licenses ORDER BY key ASC');
         res.json(rows);
-    });
+    } catch (err) {
+        console.error("[SERVER] Erro ao listar PRO:", err);
+        res.status(500).json({ error: err.message });
+    }
 });
 
-app.post('/api/admin/pro-reset', requireAdminAuth, (req, res) => {
+app.post('/api/admin/pro-reset', requireAdminAuth, async (req, res) => {
     const { key } = req.body;
-    db.run("UPDATE pro_licenses SET username = NULL, hwid = NULL, first_login = NULL, last_login = NULL WHERE key = ?", [key], function(err) {
-        if (err) return res.status(500).json({ error: err.message });
+    try {
+        await pool.query('UPDATE pro_licenses SET username = NULL, hwid = NULL, first_login = NULL, last_login = NULL WHERE key = $1', [key]);
         res.json({ message: "PRO resetada" });
-    });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
 });
 
-app.post('/api/admin/pro-revoke', requireAdminAuth, (req, res) => {
+app.post('/api/admin/pro-revoke', requireAdminAuth, async (req, res) => {
     const { key, revoked } = req.body;
-    db.run("UPDATE pro_licenses SET revoked = ? WHERE key = ?", [revoked ? 1 : 0, key], function(err) {
-        if (err) return res.status(500).json({ error: err.message });
+    try {
+        await pool.query('UPDATE pro_licenses SET revoked = $1 WHERE key = $2', [revoked ? 1 : 0, key]);
         res.json({ message: "OK" });
-    });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
 });
 
-// ============ PAINEL ADMIN ============
 app.get('/admin', requireAdminAuth, (req, res) => {
     res.send(`
 <!DOCTYPE html>
@@ -395,4 +389,7 @@ loadMod();
 });
 
 const PORT = process.env.PORT || 8080;
-app.listen(PORT, "0.0.0.0", () => console.log("Servidor Agony na porta " + PORT));
+app.listen(PORT, '0.0.0.0', () => {
+    console.log('Servidor Agony na porta ' + PORT);
+    initDb().catch((err) => console.error('[SERVER] Erro initDb:', err));
+});
