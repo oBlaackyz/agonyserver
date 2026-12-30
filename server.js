@@ -225,89 +225,191 @@ app.get('/admin', requireAdminAuth, (req, res) => {
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agony - Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-body { background:#0f0507; color:#fee2e2; font-family:'Segoe UI',sans-serif; margin:0; padding:20px; }
-h1 { color:#dc2626; text-align:center; text-transform:uppercase; letter-spacing:2px; margin-bottom:20px; }
-.tabs { display:flex; justify-content:center; margin-bottom:20px; gap:10px; }
-.tab { padding:10px 24px; background:#190a0d; border:1px solid #3a1217; cursor:pointer; color:#9c7b7e; font-weight:bold; border-radius:6px; }
-.tab.active { background:#7f1d1d; color:#fff; border-color:#dc2626; }
-.tab-content { display:none; }
-.tab-content.active { display:block; }
-table { width:100%; border-collapse:collapse; background:#190a0d; }
-th,td { padding:10px; text-align:left; border-bottom:1px solid #3a1217; font-size:13px; }
-th { background:#7f1d1d; color:white; }
-tr:hover { background:#241114; }
-.badge { padding:3px 8px; border-radius:4px; font-size:11px; font-weight:bold; }
-.badge-free { background:#4ade80; color:#000; }
-.badge-used { background:#fbbf24; color:#000; }
-.badge-revoked { background:#ef4444; color:#fff; }
-button { padding:5px 10px; cursor:pointer; border:none; border-radius:4px; font-weight:bold; margin-right:4px; font-size:12px; }
-.btn-reset { background:#3b82f6; color:white; }
-.btn-revoke { background:#dc2626; color:white; }
-.btn-unrevoke { background:#4ade80; color:#000; }
-button:hover { opacity:0.8; }
-.hwid { font-family:monospace; font-size:11px; color:#9c7b7e; }
-.search { width:100%; padding:10px; margin-bottom:15px; background:#190a0d; border:1px solid #3a1217; color:#fee2e2; border-radius:6px; box-sizing:border-box; }
-#status { text-align:center; padding:10px; color:#fbbf24; }
+:root {
+    --bg: #0b0708;
+    --panel: #150a0c;
+    --panel-2: #1c0f12;
+    --line: #3a1217;
+    --red: #e4283a;
+    --red-dark: #8c1823;
+    --red-glow: rgba(228, 40, 58, .35);
+    --text: #f3e3e4;
+    --muted: #9c7b7e;
+    --green: #38d980;
+    --amber: #f6b93b;
+}
+* { box-sizing: border-box; }
+body {
+    background:
+        radial-gradient(1200px 500px at 50% -10%, rgba(228,40,58,.12), transparent 60%),
+        var(--bg);
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    margin: 0;
+    padding: 32px 20px 60px;
+    min-height: 100vh;
+}
+.wrap { max-width: 1040px; margin: 0 auto; }
+header { text-align: center; margin-bottom: 28px; }
+h1 {
+    font-family: 'Chakra Petch', sans-serif;
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    margin: 0 0 6px;
+    background: linear-gradient(180deg, #ff5a6a, var(--red) 60%, var(--red-dark));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    text-shadow: 0 0 30px var(--red-glow);
+}
+.subtitle { color: var(--muted); font-size: 13px; letter-spacing: 1px; text-transform: uppercase; }
+#status {
+    text-align: center;
+    margin: 18px auto 24px;
+    padding: 8px 18px;
+    display: inline-block;
+    width: 100%;
+    color: var(--amber);
+    font-size: 13px;
+    font-weight: 600;
+}
+.card {
+    background: linear-gradient(180deg, var(--panel), var(--panel-2));
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 20px 50px -20px rgba(0,0,0,.7);
+}
+.toolbar { display: flex; gap: 12px; margin-bottom: 16px; align-items: center; flex-wrap: wrap; }
+.search {
+    flex: 1;
+    min-width: 220px;
+    padding: 12px 14px;
+    background: #0e0607;
+    border: 1px solid var(--line);
+    color: var(--text);
+    border-radius: 8px;
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
+}
+.search:focus { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-glow); }
+.count-pill {
+    font-family: 'Chakra Petch', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .5px;
+    color: var(--muted);
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    white-space: nowrap;
+}
+.table-scroll { overflow-x: auto; border-radius: 10px; border: 1px solid var(--line); }
+table { width: 100%; border-collapse: collapse; min-width: 640px; }
+th, td { padding: 13px 14px; text-align: left; font-size: 13px; }
+thead th {
+    background: #170a0c;
+    color: var(--muted);
+    font-family: 'Chakra Petch', sans-serif;
+    font-size: 11px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--line);
+}
+tbody tr { border-bottom: 1px solid #241114; transition: background .12s; }
+tbody tr:last-child { border-bottom: none; }
+tbody tr:hover { background: #201013; }
+td strong { font-family: 'Chakra Petch', sans-serif; letter-spacing: .5px; }
+.badge {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .5px;
+    text-transform: uppercase;
+    display: inline-block;
+}
+.badge-free { background: rgba(56,217,128,.15); color: var(--green); border: 1px solid rgba(56,217,128,.35); }
+.badge-used { background: rgba(246,185,59,.15); color: var(--amber); border: 1px solid rgba(246,185,59,.35); }
+.badge-revoked { background: rgba(228,40,58,.15); color: #ff6b78; border: 1px solid rgba(228,40,58,.4); }
+button {
+    padding: 7px 14px;
+    cursor: pointer;
+    border: none;
+    border-radius: 6px;
+    font-weight: 600;
+    font-size: 11px;
+    margin-right: 6px;
+    font-family: 'Inter', sans-serif;
+    transition: opacity .12s, transform .12s;
+}
+button:hover { opacity: .85; }
+button:active { transform: scale(.97); }
+.btn-reset { background: #2563eb; color: #fff; }
+.btn-revoke { background: var(--red); color: #fff; }
+.btn-unrevoke { background: var(--green); color: #06240f; }
+.hwid { font-family: monospace; font-size: 11px; color: var(--muted); }
+.empty-row td { text-align: center; color: #ff6b78; padding: 28px; }
 </style>
 </head>
 <body>
-<h1>Painel de Licenças - Agony</h1>
-<div id="status">Carregando...</div>
-<div class="tabs">
-    <div class="tab active" onclick="switchTab('mod')">Licenças do Mod</div>
-    <div class="tab" onclick="switchTab('pro')">Licenças PRO</div>
-</div>
-<div id="mod" class="tab-content active">
-    <input type="text" class="search" placeholder="Filtrar..." oninput="filterTable('mod',this.value)">
-    <table>
-        <thead><tr><th>Key</th><th>Usuário</th><th>HWID</th><th>Status</th><th>Ações</th></tr></thead>
-        <tbody id="mod-body"></tbody>
-    </table>
-</div>
-<div id="pro" class="tab-content">
-    <input type="text" class="search" placeholder="Filtrar..." oninput="filterTable('pro',this.value)">
-    <table>
-        <thead><tr><th>Key</th><th>Usuário</th><th>HWID</th><th>Status</th><th>Ações</th></tr></thead>
-        <tbody id="pro-body"></tbody>
-    </table>
+<div class="wrap">
+    <header>
+        <h1>Painel de Licenças</h1>
+        <div class="subtitle">Agony &middot; Administração</div>
+    </header>
+    <div id="status">Carregando...</div>
+    <div class="card">
+        <div class="toolbar">
+            <input type="text" class="search" placeholder="Filtrar por key, usuário ou HWID..." oninput="filterTable(this.value)">
+            <div class="count-pill" id="count-pill">0 chaves</div>
+        </div>
+        <div class="table-scroll">
+            <table>
+                <thead><tr><th>Key</th><th>Usuário</th><th>HWID</th><th>Status</th><th>Ações</th></tr></thead>
+                <tbody id="mod-body"></tbody>
+            </table>
+        </div>
+    </div>
 </div>
 <script>
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
 
-function switchTab(name) {
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.tab')[name === 'mod' ? 0 : 1].classList.add('active');
-    document.getElementById(name).classList.add('active');
-    if (name === 'mod') loadMod(); else loadPro();
-}
-
-function filterTable(id, query) {
-    document.querySelectorAll('#' + id + '-body tr').forEach(r => {
+function filterTable(query) {
+    document.querySelectorAll('#mod-body tr').forEach(r => {
         r.style.display = r.textContent.toLowerCase().includes(query.toLowerCase()) ? '' : 'none';
     });
 }
 
 async function loadMod() {
     try {
-        setStatus('Carregando chaves MOD...');
+        setStatus('Carregando chaves...');
         const res = await fetch('/api/admin/keys');
         if (!res.ok) { setStatus('Erro HTTP ' + res.status); return; }
         const keys = await res.json();
-        setStatus('MOD: ' + keys.length + ' chaves');
+        setStatus('');
+        document.getElementById('count-pill').textContent = keys.length + ' chave' + (keys.length === 1 ? '' : 's');
         const tbody = document.getElementById('mod-body');
         tbody.innerHTML = '';
         if (keys.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#ef4444;">Banco vazio. Vá em /api/admin/force-keys</td></tr>';
+            tbody.innerHTML = '<tr class="empty-row"><td colspan="5">Banco vazio. Vá em /api/admin/force-keys</td></tr>';
             return;
         }
         keys.forEach(k => {
             const tr = document.createElement('tr');
-            let status = k.revoked === 1 ? '<span class="badge badge-revoked">REVOGADA</span>'
-                : k.hwid ? '<span class="badge badge-used">EM USO</span>'
-                : '<span class="badge badge-free">LIVRE</span>';
+            let status = k.revoked === 1 ? '<span class="badge badge-revoked">Revogada</span>'
+                : k.hwid ? '<span class="badge badge-used">Em uso</span>'
+                : '<span class="badge badge-free">Livre</span>';
             tr.innerHTML = '<td><strong>'+k.key+'</strong></td>'+
                 '<td>'+(k.username||'-')+'</td>'+
                 '<td class="hwid">'+(k.hwid ? k.hwid.substring(0,15)+'...' : '-')+'</td>'+
@@ -322,63 +424,18 @@ async function loadMod() {
         });
     } catch (e) {
         console.error(e);
-        setStatus('Erro ao carregar MOD: ' + e.message);
-    }
-}
-
-async function loadPro() {
-    try {
-        setStatus('Carregando chaves PRO...');
-        const res = await fetch('/api/admin/pro-keys');
-        if (!res.ok) { setStatus('Erro HTTP ' + res.status); return; }
-        const keys = await res.json();
-        setStatus('PRO: ' + keys.length + ' chaves');
-        const tbody = document.getElementById('pro-body');
-        tbody.innerHTML = '';
-        if (keys.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#ef4444;">Banco vazio. Vá em /api/admin/force-keys</td></tr>';
-            return;
-        }
-        keys.forEach(k => {
-            const tr = document.createElement('tr');
-            let status = k.revoked === 1 ? '<span class="badge badge-revoked">REVOGADA</span>'
-                : k.hwid ? '<span class="badge badge-used">EM USO</span>'
-                : '<span class="badge badge-free">LIVRE</span>';
-            tr.innerHTML = '<td><strong>'+k.key+'</strong></td>'+
-                '<td>'+(k.username||'-')+'</td>'+
-                '<td class="hwid">'+(k.hwid ? k.hwid.substring(0,15)+'...' : '-')+'</td>'+
-                '<td>'+status+'</td>'+
-                '<td>'+
-                '<button class="btn-reset" onclick="resetPro(\\''+k.key+'\\')">Resetar</button>'+
-                (k.revoked === 1
-                    ? '<button class="btn-unrevoke" onclick="revokePro(\\''+k.key+'\\',false)">Reativar</button>'
-                    : '<button class="btn-revoke" onclick="revokePro(\\''+k.key+'\\',true)">Revogar</button>')+
-                '</td>';
-            tbody.appendChild(tr);
-        });
-    } catch (e) {
-        console.error(e);
-        setStatus('Erro ao carregar PRO: ' + e.message);
+        setStatus('Erro ao carregar: ' + e.message);
     }
 }
 
 async function resetMod(key) {
-    if (!confirm('Resetar key do mod: ' + key + '?')) return;
+    if (!confirm('Resetar key: ' + key + '?')) return;
     await fetch('/api/admin/reset', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key})});
     loadMod();
 }
 async function revokeMod(key, revoked) {
     await fetch('/api/admin/revoke', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,revoked})});
     loadMod();
-}
-async function resetPro(key) {
-    if (!confirm('Resetar key PRO: ' + key + '?')) return;
-    await fetch('/api/admin/pro-reset', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key})});
-    loadPro();
-}
-async function revokePro(key, revoked) {
-    await fetch('/api/admin/pro-revoke', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,revoked})});
-    loadPro();
 }
 
 loadMod();
